@@ -1,11 +1,20 @@
-import 'dart:io';
+import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'models/tool.dart';
+import 'services/generated_output.dart';
 import 'services/local_file_service.dart';
 import 'services/local_tool_store.dart';
+import 'services/text_tool_service.dart';
+import 'widgets/document_workflow_sheet.dart';
+import 'widgets/saved_output_preview_sheet.dart';
+import 'widgets/text_file_viewer_sheet.dart';
 
 const _ink = Color(0xFF20221D);
 const _paper = Color(0xFFF7F7F2);
@@ -187,8 +196,11 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: _paper,
-      builder: (context) =>
-          ToolWorkflowSheet(tool: tool, fileService: _fileService),
+      builder: (context) => _isDocumentTool(tool.id)
+          ? DocumentWorkflowSheet(tool: tool, fileService: _fileService)
+          : _isTextFileViewer(tool.id)
+          ? TextFileViewerSheet(tool: tool)
+          : ToolWorkflowSheet(tool: tool, fileService: _fileService),
     );
     if (savedOutput == true) {
       await _refreshOutputs();
@@ -662,9 +674,11 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                 ),
               ),
               const SizedBox(height: 8),
-              const Text(
-                'Finished files, saved on this device.',
-                style: TextStyle(color: _muted, fontSize: 14),
+              Text(
+                kIsWeb
+                    ? 'Recent results. Downloads are saved by your browser.'
+                    : 'Finished files, saved on this device.',
+                style: const TextStyle(color: _muted, fontSize: 14),
               ),
               const SizedBox(height: 22),
               if (_filesError != null)
@@ -693,8 +707,11 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
   }
 
   Widget _buildOutputTile(SavedOutput output) {
-    final isPdf = output.file.path.toLowerCase().endsWith('.pdf');
-    final filename = output.file.path.split(Platform.pathSeparator).last;
+    final filename = output.file.name;
+    final extension = filename.split('.').last.toLowerCase();
+    final isPdf = extension == 'pdf';
+    final isArchive = extension == 'zip';
+    final isWordDocument = extension == 'docx';
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
@@ -709,11 +726,21 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
             width: 45,
             height: 45,
             decoration: BoxDecoration(
-              color: isPdf ? const Color(0xFFFFE6E2) : const Color(0xFFE7F0FF),
+              color: isPdf
+                  ? const Color(0xFFFFE6E2)
+                  : isArchive
+                  ? const Color(0xFFE8F3E9)
+                  : const Color(0xFFE7F0FF),
               borderRadius: BorderRadius.circular(13),
             ),
             child: Icon(
-              isPdf ? Icons.picture_as_pdf_rounded : Icons.image_rounded,
+              isPdf
+                  ? Icons.picture_as_pdf_rounded
+                  : isArchive
+                  ? Icons.folder_zip_outlined
+                  : isWordDocument
+                  ? Icons.article_outlined
+                  : Icons.image_rounded,
               color: _ink,
             ),
           ),
@@ -741,18 +768,67 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
             ),
           ),
           IconButton(
-            tooltip: 'Share $filename',
-            onPressed: () => _shareFile(output.file),
-            icon: const Icon(Icons.ios_share_rounded, size: 20, color: _ink),
+            tooltip: 'Preview $filename',
+            onPressed: () => _openOutputPreview(output),
+            icon: const Icon(
+              Icons.visibility_outlined,
+              size: 20,
+              color: _ink,
+            ),
           ),
+          if (kIsWeb)
+            IconButton(
+              tooltip: 'Download $filename again',
+              onPressed: () => _downloadOutputAgain(output),
+              icon: const Icon(
+                Icons.download_rounded,
+                size: 20,
+                color: _ink,
+              ),
+            )
+          else
+            IconButton(
+              tooltip: 'Share $filename',
+              onPressed: () => _shareFile(output.file),
+              icon: const Icon(
+                Icons.ios_share_rounded,
+                size: 20,
+                color: _ink,
+              ),
+            ),
         ],
       ),
     );
   }
 
-  Future<void> _shareFile(File file) async {
+  Future<void> _openOutputPreview(SavedOutput output) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: _paper,
+      builder: (context) => SavedOutputPreviewSheet(
+        output: output,
+        onDownloadAgain: () => _downloadOutputAgain(output),
+        onShare: () => _shareFile(output.file),
+      ),
+    );
+  }
+
+  Future<void> _downloadOutputAgain(SavedOutput output) async {
     try {
-      await SharePlus.instance.share(ShareParams(files: [XFile(file.path)]));
+      await _fileService.downloadAgain(output);
+      if (mounted) _showMessage('Download started for ${output.file.name}.');
+    } on Exception catch (error) {
+      if (mounted) {
+        _showMessage('Could not download this file again: $error');
+      }
+    }
+  }
+
+  Future<void> _shareFile(XFile file) async {
+    try {
+      await SharePlus.instance.share(ShareParams(files: [file]));
     } on Exception catch (error) {
       if (mounted) _showMessage('Could not share this file: $error');
     }
@@ -887,15 +963,37 @@ class ToolWorkflowSheet extends StatefulWidget {
 }
 
 class _ToolWorkflowSheetState extends State<ToolWorkflowSheet> {
+  static const _qrBackgroundSwatches = <Color>[
+    Color(0xFFFFFFFF),
+    Color(0xFFFFE6E0),
+    Color(0xFFFFF3CC),
+    Color(0xFFE2F3E9),
+    Color(0xFFE1EDFF),
+    Color(0xFFF0E6FF),
+  ];
+
   XFile? _input;
-  File? _output;
+  Uint8List? _inputBytes;
+  ImageProperties? _imageProperties;
+  final _textController = TextEditingController();
+  SavedOutput? _output;
+  GeneratedOutput? _pendingOutput;
   bool _busy = false;
   int _quality = 76;
   int _maxDimension = 1600;
+  Color _qrBackgroundColor = Colors.white;
   String? _error;
 
   bool get _isPdfTool => widget.tool.id == 'image-to-pdf';
   bool get _isResizeTool => widget.tool.id == 'resize-image';
+  bool get _isWordCounterTool => widget.tool.id == 'word-counter';
+  bool get _isQrTool => widget.tool.id == 'qr-maker';
+
+  @override
+  void dispose() {
+    _textController.dispose();
+    super.dispose();
+  }
 
   Future<void> _chooseImage() async {
     setState(() {
@@ -906,13 +1004,22 @@ class _ToolWorkflowSheetState extends State<ToolWorkflowSheet> {
       final picked = await widget.fileService.pickImage();
       if (!mounted) return;
       if (picked != null) {
+        final bytes = await picked.readAsBytes();
+        if (bytes.isEmpty) {
+          throw const FormatException('The selected image is empty.');
+        }
+        final properties = await widget.fileService.inspectImageBytes(bytes);
+        if (!mounted) return;
         setState(() {
           _input = picked;
+          _inputBytes = bytes;
+          _imageProperties = properties;
           _output = null;
+          _pendingOutput = null;
         });
       }
     } on Exception catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) setState(() => _error = _friendlyErrorText(error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -920,7 +1027,7 @@ class _ToolWorkflowSheetState extends State<ToolWorkflowSheet> {
 
   Future<void> _createOutput() async {
     final input = _input;
-    if (input == null || _busy) return;
+    if (_busy || input == null) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -933,9 +1040,14 @@ class _ToolWorkflowSheetState extends State<ToolWorkflowSheet> {
               quality: _isResizeTool ? 94 : _quality,
               maxDimension: _maxDimension,
             );
-      if (mounted) setState(() => _output = output);
+      if (mounted) {
+        setState(() {
+          _output = null;
+          _pendingOutput = output;
+        });
+      }
     } on Exception catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) setState(() => _error = _friendlyErrorText(error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -945,14 +1057,270 @@ class _ToolWorkflowSheetState extends State<ToolWorkflowSheet> {
     final output = _output;
     if (output == null) return;
     try {
-      await SharePlus.instance.share(ShareParams(files: [XFile(output.path)]));
+      await SharePlus.instance.share(ShareParams(files: [output.file]));
     } on Exception catch (error) {
-      if (mounted) setState(() => _error = 'Could not share this file: $error');
+      if (mounted) {
+        setState(
+          () => _error =
+              'Could not share this file: ${_friendlyErrorText(error)}',
+        );
+      }
+    }
+  }
+
+  Future<void> _savePendingOutput() async {
+    final pending = _pendingOutput;
+    if (_busy || pending == null) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final output = await widget.fileService.saveOutput(
+        pending.bytes,
+        name: pending.name,
+        mimeType: pending.mimeType,
+      );
+      if (mounted) setState(() => _output = output);
+    } on Exception catch (error) {
+      if (mounted) setState(() => _error = _friendlyErrorText(error));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _setQrBackgroundColor(Color color) {
+    setState(() {
+      _qrBackgroundColor = color;
+      _output = null;
+      _pendingOutput = null;
+      _error = null;
+    });
+  }
+
+  String _qrColorHex(Color color) =>
+      '#${(color.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
+
+  Color? _parseQrHexColor(String value) {
+    final hex = value.trim().replaceFirst(RegExp(r'^#'), '');
+    if (!RegExp(r'^[0-9A-Fa-f]{6}$').hasMatch(hex)) return null;
+    return Color(0xFF000000 | int.parse(hex, radix: 16));
+  }
+
+  Future<void> _showQrBackgroundColorDialog() async {
+    var colorInput = _qrColorHex(_qrBackgroundColor);
+    final selectedColor = await showDialog<Color>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final parsedColor = _parseQrHexColor(colorInput);
+          final isScannableColor =
+              parsedColor != null && parsedColor.computeLuminance() >= 0.179;
+          return AlertDialog(
+            title: const Text('Custom background color'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text('Enter a 6-digit hex color, such as #BDE7D0.'),
+                const SizedBox(height: 14),
+                TextFormField(
+                  initialValue: colorInput,
+                  autofocus: true,
+                  maxLength: 7,
+                  textCapitalization: TextCapitalization.characters,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'[0-9a-fA-F#]')),
+                  ],
+                  decoration: InputDecoration(
+                    labelText: 'Hex color',
+                    errorText: colorInput.isEmpty || isScannableColor
+                        ? null
+                        : parsedColor == null
+                        ? 'Enter a valid 6-digit hex color.'
+                        : 'Choose a lighter color for scan contrast.',
+                  ),
+                  onChanged: (value) {
+                    colorInput = value;
+                    setDialogState(() {});
+                  },
+                ),
+                if (parsedColor != null) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: parsedColor,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFE9E9E1)),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: !isScannableColor
+                    ? null
+                    : () => Navigator.pop(context, parsedColor),
+                child: const Text('Use color'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (selectedColor != null && mounted) {
+      _setQrBackgroundColor(selectedColor);
+    }
+  }
+
+  Widget _buildQrBackgroundPicker() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Background color',
+          style: TextStyle(
+            color: _ink,
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 5),
+        const Text(
+          'Choose a light background color. The dark QR pattern stays high '
+          'contrast so scanners can read it.',
+          style: TextStyle(color: _muted, fontSize: 11, height: 1.45),
+        ),
+        const SizedBox(height: 11),
+        Wrap(
+          spacing: 9,
+          runSpacing: 9,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            for (final color in _qrBackgroundSwatches)
+              Tooltip(
+                message: _qrColorHex(color),
+                child: InkWell(
+                  key: ValueKey('qr-background-${_qrColorHex(color)}'),
+                  onTap: () => _setQrBackgroundColor(color),
+                  customBorder: const CircleBorder(),
+                  child: Semantics(
+                    button: true,
+                    selected: color == _qrBackgroundColor,
+                    label: 'QR background ${_qrColorHex(color)}',
+                    child: Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: color,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: color == _qrBackgroundColor
+                              ? _ink
+                              : const Color(0xFFD8D9D1),
+                          width: color == _qrBackgroundColor ? 2 : 1,
+                        ),
+                      ),
+                      child: color == _qrBackgroundColor
+                          ? Icon(
+                              Icons.check_rounded,
+                              size: 18,
+                              color: Colors.black,
+                            )
+                          : null,
+                    ),
+                  ),
+                ),
+              ),
+            OutlinedButton.icon(
+              key: const ValueKey('qr-background-custom'),
+              onPressed: _showQrBackgroundColorDialog,
+              icon: const Icon(Icons.colorize_rounded, size: 16),
+              label: const Text('Custom'),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Future<void> _saveQrCode() async {
+    final data = _textController.text.trim();
+    if (data.isEmpty || _busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final imageData = await QrPainter(
+        data: data,
+        version: QrVersions.auto,
+        gapless: true,
+        eyeStyle: QrEyeStyle(eyeShape: QrEyeShape.square, color: Colors.black),
+        dataModuleStyle: QrDataModuleStyle(
+          dataModuleShape: QrDataModuleShape.square,
+          color: Colors.black,
+        ),
+      ).toImageData(1024, format: ui.ImageByteFormat.png);
+      if (imageData == null) {
+        throw StateError('Could not generate the QR code image.');
+      }
+      final qrBytes = imageData.buffer.asUint8List(
+        imageData.offsetInBytes,
+        imageData.lengthInBytes,
+      );
+      final qrImage = img.decodePng(qrBytes);
+      if (qrImage == null) {
+        throw const FormatException('Could not decode the generated QR code.');
+      }
+      final backgroundArgb = _qrBackgroundColor.toARGB32();
+      for (final pixel in qrImage) {
+        if (pixel.a < 255 ||
+            (pixel.r >= 248 && pixel.g >= 248 && pixel.b >= 248)) {
+          pixel
+            ..r = (backgroundArgb >> 16) & 0xFF
+            ..g = (backgroundArgb >> 8) & 0xFF
+            ..b = backgroundArgb & 0xFF
+            ..a = (backgroundArgb >> 24) & 0xFF;
+        }
+      }
+      final bytes = Uint8List.fromList(img.encodePng(qrImage));
+      if (mounted) {
+        setState(() {
+          _pendingOutput = GeneratedOutput(
+            name: 'qr-${DateTime.now().millisecondsSinceEpoch}.png',
+            mimeType: 'image/png',
+            bytes: bytes,
+            previewBytes: bytes,
+            previewMimeType: 'image/png',
+            summary:
+                'QR code · ${_qrColorHex(_qrBackgroundColor)} background · '
+                '${_formatBytes(bytes.length)}',
+          );
+        });
+      }
+    } on Exception catch (error) {
+      if (mounted) setState(() => _error = _friendlyErrorText(error));
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_isWordCounterTool) return _buildWordCounter();
+    if (_isQrTool) {
+      if (_output != null) return _buildQrSuccess();
+      if (_pendingOutput != null) return _buildOutputReview(_pendingOutput!);
+      return _buildQrMaker();
+    }
+
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     return Padding(
       padding: EdgeInsets.only(bottom: bottomInset),
@@ -1014,11 +1382,16 @@ class _ToolWorkflowSheetState extends State<ToolWorkflowSheet> {
             const SizedBox(height: 22),
             if (_output != null)
               _buildSuccessState()
+            else if (_pendingOutput != null)
+              _buildOutputReview(_pendingOutput!)
             else ...[
               if (_input == null)
                 _buildPickerPrompt()
-              else
+              else ...[
                 _buildSelectedImage(),
+                const SizedBox(height: 12),
+                _buildImageProperties(),
+              ],
               if (_input != null && !_isPdfTool) ...[
                 const SizedBox(height: 20),
                 _buildOptions(),
@@ -1065,10 +1438,10 @@ class _ToolWorkflowSheetState extends State<ToolWorkflowSheet> {
                       : _input == null
                       ? 'Choose an image'
                       : _isPdfTool
-                      ? 'Create PDF'
+                      ? 'Preview PDF'
                       : _isResizeTool
-                      ? 'Resize and save'
-                      : 'Compress and save',
+                      ? 'Preview resized image'
+                      : 'Preview compressed image',
                   style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
@@ -1118,6 +1491,242 @@ class _ToolWorkflowSheetState extends State<ToolWorkflowSheet> {
     );
   }
 
+  Widget _buildWordCounter() {
+    final counts = countText(_textController.text);
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottomInset),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(22, 10, 22, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _buildWorkflowHeader(
+              'Count words and characters, instantly and on-device.',
+            ),
+            const SizedBox(height: 22),
+            TextField(
+              controller: _textController,
+              onChanged: (_) => setState(() {}),
+              minLines: 6,
+              maxLines: 12,
+              maxLength: 100000,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: InputDecoration(
+                hintText: 'Paste or type your text here...',
+                alignLabelWithHint: true,
+                filled: true,
+                fillColor: Colors.white,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  borderSide: const BorderSide(color: Color(0xFFE9E9E1)),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  borderSide: const BorderSide(color: Color(0xFFE9E9E1)),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 9,
+              runSpacing: 9,
+              children: [
+                _countCard('Words', counts.words),
+                _countCard('Characters', counts.characters),
+                _countCard('No spaces', counts.charactersWithoutSpaces),
+                _countCard('Reading', '${counts.readingMinutes} min'),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextButton.icon(
+              onPressed: _textController.text.isEmpty
+                  ? null
+                  : () {
+                      _textController.clear();
+                      setState(() {});
+                    },
+              icon: const Icon(Icons.delete_outline_rounded),
+              label: const Text('Clear text'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildQrMaker() {
+    final value = _textController.text.trim();
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottomInset),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(22, 10, 22, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _buildWorkflowHeader(
+              'Create a QR code for a link or note, without sending it anywhere.',
+            ),
+            const SizedBox(height: 22),
+            TextField(
+              controller: _textController,
+              onChanged: (_) => setState(() {
+                _output = null;
+                _pendingOutput = null;
+                _error = null;
+              }),
+              maxLength: 1200,
+              minLines: 1,
+              maxLines: 4,
+              decoration: InputDecoration(
+                hintText: 'Enter a link or text...',
+                filled: true,
+                fillColor: Colors.white,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  borderSide: const BorderSide(color: Color(0xFFE9E9E1)),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  borderSide: const BorderSide(color: Color(0xFFE9E9E1)),
+                ),
+              ),
+            ),
+            const SizedBox(height: 15),
+            _buildQrBackgroundPicker(),
+            if (value.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Center(
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: const Color(0xFFE9E9E1)),
+                  ),
+                  child: QrImageView(
+                    data: value,
+                    version: QrVersions.auto,
+                    size: 210,
+                    backgroundColor: _qrBackgroundColor,
+                    eyeStyle: QrEyeStyle(
+                      eyeShape: QrEyeShape.square,
+                      color: Colors.black,
+                    ),
+                    dataModuleStyle: QrDataModuleStyle(
+                      dataModuleShape: QrDataModuleShape.square,
+                      color: Colors.black,
+                    ),
+                    errorStateBuilder: (context, error) => const SizedBox(
+                      width: 210,
+                      height: 210,
+                      child: Center(
+                        child: Text('This content is too long for a QR code.'),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 14),
+              _ErrorBanner(message: _error!),
+            ],
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: value.isEmpty || _busy ? null : _saveQrCode,
+              style: FilledButton.styleFrom(
+                backgroundColor: _ink,
+                foregroundColor: Colors.white,
+                minimumSize: const Size.fromHeight(53),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(15),
+                ),
+              ),
+              icon: _busy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.download_rounded),
+              label: Text(_busy ? 'Preparing...' : 'Preview QR code'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWorkflowHeader(String subtitle) {
+    return Row(
+      children: [
+        Container(
+          width: 45,
+          height: 45,
+          decoration: BoxDecoration(
+            color: widget.tool.accent,
+            borderRadius: BorderRadius.circular(15),
+          ),
+          child: Icon(widget.tool.icon, color: _ink),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                widget.tool.name,
+                style: const TextStyle(
+                  color: _ink,
+                  fontSize: 21,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -.5,
+                ),
+              ),
+              Text(
+                subtitle,
+                style: const TextStyle(color: _muted, fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _countCard(String label, Object value) {
+    return Container(
+      constraints: const BoxConstraints(minWidth: 120),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE9E9E1)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '$value',
+            style: const TextStyle(
+              color: _ink,
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          Text(label, style: const TextStyle(color: _muted, fontSize: 11)),
+        ],
+      ),
+    );
+  }
+
   Widget _buildSelectedImage() {
     final input = _input!;
     return Container(
@@ -1130,7 +1739,20 @@ class _ToolWorkflowSheetState extends State<ToolWorkflowSheet> {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          Image.file(File(input.path), fit: BoxFit.cover),
+          if (_inputBytes != null)
+            Image.memory(
+              _inputBytes!,
+              fit: BoxFit.cover,
+              errorBuilder: (context, error, stackTrace) => const Center(
+                child: Icon(
+                  Icons.broken_image_outlined,
+                  size: 36,
+                  color: _muted,
+                ),
+              ),
+            )
+          else
+            const Center(child: Icon(Icons.image_not_supported_outlined)),
           Positioned(
             left: 10,
             bottom: 10,
@@ -1140,17 +1762,14 @@ class _ToolWorkflowSheetState extends State<ToolWorkflowSheet> {
                 color: Colors.black.withValues(alpha: .72),
                 borderRadius: BorderRadius.circular(9),
               ),
-              child: FutureBuilder<int>(
-                future: input.length(),
-                builder: (context, snapshot) => Text(
-                  snapshot.hasData
-                      ? '${_formatBytes(snapshot.data!)} · Original'
-                      : 'Selected image',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                  ),
+              child: Text(
+                _inputBytes == null
+                    ? input.name
+                    : '${_formatBytes(_inputBytes!.length)} · Original',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ),
@@ -1168,6 +1787,206 @@ class _ToolWorkflowSheetState extends State<ToolWorkflowSheet> {
       ),
     );
   }
+
+  Widget _buildImageProperties() {
+    final input = _input!;
+    final properties = _imageProperties;
+    final selectedOutput = _isPdfTool
+        ? 'One-page PDF'
+        : _isResizeTool
+        ? 'JPEG · max ${_maxDimension}px'
+        : 'JPEG · $_quality% quality · max ${_maxDimension}px';
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: const Color(0xFFE9E9E1)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            input.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: _ink,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${_formatBytes(_inputBytes!.length)} · '
+            '${properties?.format ?? 'Image'}'
+            '${properties == null ? '' : ' · ${properties.width} × ${properties.height}px'}',
+            style: const TextStyle(color: _muted, fontSize: 11),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Selected output: $selectedOutput',
+            style: const TextStyle(
+              color: _ink,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOutputReview(GeneratedOutput output) {
+    final isImagePreview =
+        output.previewBytes != null &&
+        (output.previewMimeType?.startsWith('image/') ?? false);
+    final showSizeComparison = !_isPdfTool && !_isQrTool;
+    final originalSize = output.originalSizeInBytes;
+    final difference = originalSize == null || originalSize == 0
+        ? null
+        : ((originalSize - output.bytes.length) / originalSize * 100).round();
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottomInset),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(22, 10, 22, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _buildWorkflowHeader('Review the result before saving it.'),
+            const SizedBox(height: 20),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: const Color(0xFFE9E9E1)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    output.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: _ink,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${_formatBytes(output.bytes.length)} · ${output.summary}',
+                    style: const TextStyle(
+                      color: _muted,
+                      fontSize: 11,
+                      height: 1.4,
+                    ),
+                  ),
+                  if (showSizeComparison && difference != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      difference >= 0
+                          ? 'About $difference% smaller'
+                          : 'About ${difference.abs()}% larger',
+                      style: const TextStyle(
+                        color: _ink,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                  if (isImagePreview) ...[
+                    const SizedBox(height: 12),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Image.memory(
+                        output.previewBytes!,
+                        height: 220,
+                        fit: BoxFit.contain,
+                        errorBuilder: (context, error, stackTrace) =>
+                            const SizedBox(
+                              height: 70,
+                              child: Center(
+                                child: Icon(Icons.broken_image_outlined),
+                              ),
+                            ),
+                      ),
+                    ),
+                  ],
+                  if (output.previewText != null) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      constraints: const BoxConstraints(maxHeight: 180),
+                      padding: const EdgeInsets.all(11),
+                      decoration: BoxDecoration(
+                        color: _paper,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: SingleChildScrollView(
+                        child: SelectableText(
+                          output.previewText!,
+                          style: const TextStyle(
+                            color: _ink,
+                            fontSize: 11,
+                            height: 1.4,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              _ErrorBanner(message: _error!),
+            ],
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: _busy ? null : _savePendingOutput,
+              style: FilledButton.styleFrom(
+                backgroundColor: _ink,
+                foregroundColor: Colors.white,
+                minimumSize: const Size.fromHeight(51),
+              ),
+              icon: _busy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.download_rounded),
+              label: Text(
+                _busy
+                    ? 'Saving...'
+                    : kIsWeb
+                    ? 'Download result'
+                    : 'Save result',
+              ),
+            ),
+            TextButton(
+              onPressed: _busy
+                  ? null
+                  : () => setState(() {
+                      _pendingOutput = null;
+                      _error = null;
+                    }),
+              child: const Text('Change settings'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildQrSuccess() => _buildSuccessState();
 
   Widget _buildOptions() {
     if (_isResizeTool) {
@@ -1311,35 +2130,51 @@ class _ToolWorkflowSheetState extends State<ToolWorkflowSheet> {
           ),
           const SizedBox(height: 5),
           Text(
-            '${output.path.split(Platform.pathSeparator).last} · '
-            '${_formatBytes(output.lengthSync())}',
+            '${output.file.name} · ${_formatBytes(output.sizeInBytes)}',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(color: _muted, fontSize: 11),
           ),
           const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _shareOutput,
-                  icon: const Icon(Icons.ios_share_rounded, size: 17),
-                  label: const Text('Share'),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: FilledButton(
-                  onPressed: () => Navigator.pop(context, true),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: _ink,
-                    foregroundColor: Colors.white,
+          if (kIsWeb)
+            const Text(
+              'The file was downloaded by your browser.',
+              style: TextStyle(color: _muted, fontSize: 12),
+            )
+          else
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _shareOutput,
+                    icon: const Icon(Icons.ios_share_rounded, size: 17),
+                    label: const Text('Share'),
                   ),
-                  child: const Text('Done'),
                 ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _ink,
+                      foregroundColor: Colors.white,
+                    ),
+                    child: const Text('Done'),
+                  ),
+                ),
+              ],
+            ),
+          if (kIsWeb) ...[
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              style: FilledButton.styleFrom(
+                backgroundColor: _ink,
+                foregroundColor: Colors.white,
               ),
-            ],
-          ),
+              child: const Text('Done'),
+            ),
+          ],
         ],
       ),
     );
@@ -1429,6 +2264,32 @@ String _formatBytes(int bytes) {
   if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(0)} KB';
   return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
 }
+
+String _friendlyErrorText(Object error) {
+  if (error is FormatException) return error.message;
+  return error.toString().replaceFirst(
+    RegExp(r'^(?:Exception: |Bad state: )'),
+    '',
+  );
+}
+
+bool _isDocumentTool(String id) => const {
+  'pdf-to-word',
+  'sign-pdf',
+  'word-to-pdf',
+  'pdf-to-images',
+  'split-pdf',
+  'rotate-pdf',
+  'merge-pdfs',
+  'pdf-compressor',
+}.contains(id);
+
+bool _isTextFileViewer(String id) => const {
+  'json-viewer',
+  'csv-viewer',
+  'markdown-viewer',
+  'html-viewer',
+}.contains(id);
 
 String _formatDate(DateTime date) {
   final local = date.toLocal();

@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <!--
+    If you are serving your web app in a path other than the root, change the
+    href value below to reflect the base path you are serving from.
+
+    The path provided below has to start and end with a slash "/" in order for
+    it to work correctly.
+
+    For more details:
+    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
+
+    This is a placeholder for base href that will be replaced by the value of
+    the `--base-href` argument provided to `flutter build`.
+  -->
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="A local-first toolbox for everyday digital tasks.">
+  <meta name="theme-color" content="#F7F7F2">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+
+  <!--
+    Uncomment the tag below to lay the app out underneath the parts of the
+    screen that the device obstructs, such as a display cutout, the rounded
+    corners of the screen, or a home indicator.
+
+    Without it, the browser keeps the app clear of them, and `SafeArea` and
+    `MediaQuery.paddingOf` report no padding. With it, the app covers the whole
+    screen, and it is up to the app to keep its own content out of the way,
+    which is what `SafeArea` is for.
+  -->
+  <!-- <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"> -->
+
+  <!-- iOS meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="Useful">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>Useful</title>
+  <link rel="manifest" href="manifest.json">
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      background: #F7F7F2;
+    }
+
+    #app-loading {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: #F7F7F2;
+      color: #20221D;
+      text-align: center;
+      transition: opacity 220ms ease, visibility 0s linear 220ms;
+    }
+
+    #app-loading.is-hidden {
+      visibility: hidden;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .splash-content {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .splash-mark {
+      display: grid;
+      width: 64px;
+      height: 64px;
+      grid-template-columns: repeat(2, 10px);
+      place-content: center;
+      gap: 8px;
+      margin-bottom: 20px;
+      border-radius: 20px;
+      background: #D8F27A;
+    }
+
+    .splash-mark span {
+      width: 10px;
+      height: 10px;
+      border-radius: 3px;
+      background: #20221D;
+    }
+
+    .splash-content h1 {
+      margin: 0;
+      font-size: 30px;
+      font-weight: 700;
+      letter-spacing: -0.06em;
+    }
+
+    .splash-content p {
+      margin: 8px 0 24px;
+      color: #777A72;
+      font-size: 15px;
+    }
+
+    .splash-loader {
+      width: 22px;
+      height: 22px;
+      border: 2px solid #E1E2D9;
+      border-top-color: #20221D;
+      border-radius: 50%;
+      animation: splash-spin 800ms linear infinite;
+    }
+
+    .visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      clip-path: inset(50%);
+    }
+
+    @keyframes splash-spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      #app-loading {
+        transition: none;
+      }
+
+      .splash-loader {
+        animation: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="app-loading" role="status" aria-live="polite">
+    <div class="splash-content">
+      <div class="splash-mark" aria-hidden="true">
+        <span></span><span></span><span></span><span></span>
+      </div>
+      <h1>Useful</h1>
+      <p>Everyday tools, all in one place.</p>
+      <div class="splash-loader" aria-hidden="true"></div>
+      <span class="visually-hidden">Loading Useful</span>
+    </div>
+  </div>
+  <script>
+    window.addEventListener('flutter-first-frame', () => {
+      const splash = document.getElementById('app-loading');
+      if (!splash) return;
+      splash.setAttribute('aria-hidden', 'true');
+      splash.classList.add('is-hidden');
+      window.setTimeout(() => splash.remove(), 250);
+    }, { once: true });
+  </script>
+  <!--
+    You can customize the "flutter_bootstrap.js" script.
+    This is useful to provide a custom configuration to the Flutter loader
+    or to give the user feedback during the initialization process.
+
+    For more details:
+    * https://docs.flutter.dev/platform-integration/web/initialization
+  -->
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

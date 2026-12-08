@@ -1,29 +1,22 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
-class SavedOutput {
-  const SavedOutput({
-    required this.file,
-    required this.sizeInBytes,
-    required this.modifiedAt,
-  });
+import 'output_store_io.dart'
+    if (dart.library.html) 'output_store_web.dart' as output_store;
+import 'generated_output.dart';
+import 'saved_output.dart';
 
-  final File file;
-  final int sizeInBytes;
-  final DateTime modifiedAt;
-}
+export 'saved_output.dart';
 
 class LocalFileService {
   LocalFileService({ImagePicker? imagePicker})
     : _imagePicker = imagePicker ?? ImagePicker();
 
   final ImagePicker _imagePicker;
+  final output_store.OutputStore _outputStore = output_store.OutputStore();
 
   Future<XFile?> pickImage() {
     return _imagePicker.pickImage(
@@ -50,24 +43,30 @@ class LocalFileService {
     });
   }
 
-  Future<File> compressImage({
+  Future<GeneratedOutput> compressImage({
     required XFile input,
     required int quality,
     required int maxDimension,
   }) async {
-    final bytes = await input.readAsBytes();
+    final sourceBytes = await input.readAsBytes();
     final compressed = await compressImageBytes(
-      inputBytes: bytes,
+      inputBytes: sourceBytes,
       quality: quality,
       maxDimension: maxDimension,
     );
-    return _saveOutput(
-      compressed,
-      'image-${DateTime.now().millisecondsSinceEpoch}.jpg',
+    final properties = await inspectImageBytes(compressed);
+    return GeneratedOutput(
+      name: 'image-${DateTime.now().millisecondsSinceEpoch}.jpg',
+      mimeType: 'image/jpeg',
+      bytes: compressed,
+      previewBytes: compressed,
+      previewMimeType: 'image/jpeg',
+      summary: 'JPEG · ${properties.width} × ${properties.height}px',
+      originalSizeInBytes: sourceBytes.length,
     );
   }
 
-  Future<File> imageToPdf(XFile input) async {
+  Future<GeneratedOutput> imageToPdf(XFile input) async {
     final sourceBytes = await input.readAsBytes();
     final jpegBytes = await compressImageBytes(
       inputBytes: sourceBytes,
@@ -90,46 +89,72 @@ class LocalFileService {
         ),
       ),
     );
-    return _saveOutput(
-      await document.save(),
-      'document-${DateTime.now().millisecondsSinceEpoch}.pdf',
+    return GeneratedOutput(
+      name: 'document-${DateTime.now().millisecondsSinceEpoch}.pdf',
+      mimeType: 'application/pdf',
+      bytes: await document.save(),
+      previewBytes: jpegBytes,
+      previewMimeType: 'image/jpeg',
+      summary: 'PDF · 1 page',
+      originalSizeInBytes: sourceBytes.length,
     );
   }
 
-  Future<List<SavedOutput>> listOutputs() async {
-    final directory = await _outputDirectory();
-    final outputs = <SavedOutput>[];
-    await for (final entity in directory.list(followLinks: false)) {
-      if (entity is! File) continue;
+  Future<List<SavedOutput>> listOutputs() => _outputStore.listOutputs();
 
-      final stat = await entity.stat();
-      outputs.add(
-        SavedOutput(
-          file: entity,
-          sizeInBytes: stat.size,
-          modifiedAt: stat.modified,
-        ),
-      );
-    }
-    outputs.sort((a, b) => b.modifiedAt.compareTo(a.modifiedAt));
-    return outputs;
+  Future<SavedOutput> saveOutput(
+    Uint8List bytes, {
+    required String name,
+    required String mimeType,
+  }) {
+    return _outputStore.saveOutput(bytes, name: name, mimeType: mimeType);
   }
 
-  Future<File> _saveOutput(Uint8List bytes, String name) async {
-    final directory = await _outputDirectory();
-    final output = File('${directory.path}/$name');
-    await output.writeAsBytes(bytes, flush: true);
-    return output;
-  }
+  Future<void> downloadAgain(SavedOutput output) =>
+      _outputStore.downloadAgain(output);
 
-  Future<Directory> _outputDirectory() async {
-    final documents = await getApplicationDocumentsDirectory();
-    final directory = Directory('${documents.path}/Useful/outputs');
-    if (!await directory.exists()) {
-      await directory.create(recursive: true);
-    }
-    return directory;
+  Future<ImageProperties> inspectImageBytes(Uint8List bytes) async {
+    final result = await compute(_inspectImage, bytes);
+    return ImageProperties(
+      width: result['width']! as int,
+      height: result['height']! as int,
+      format: result['format']! as String,
+    );
   }
+}
+
+class ImageProperties {
+  const ImageProperties({
+    required this.width,
+    required this.height,
+    required this.format,
+  });
+
+  final int width;
+  final int height;
+  final String format;
+}
+
+Map<String, Object> _inspectImage(Uint8List inputBytes) {
+  final decoded = img.decodeImage(inputBytes);
+  if (decoded == null) {
+    throw const FormatException(
+      'This file is not a supported image. Try a JPG or PNG.',
+    );
+  }
+  final format = img.findFormatForData(inputBytes);
+  return {
+    'width': decoded.width,
+    'height': decoded.height,
+    'format': switch (format) {
+      img.ImageFormat.jpg => 'JPEG',
+      img.ImageFormat.png => 'PNG',
+      img.ImageFormat.gif => 'GIF',
+      img.ImageFormat.bmp => 'BMP',
+      img.ImageFormat.tiff => 'TIFF',
+      _ => 'Image',
+    },
+  };
 }
 
 Uint8List _compressJpeg(Map<String, Object> request) {

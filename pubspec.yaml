@@ -31,12 +31,23 @@ dependencies:
   flutter:
     sdk: flutter
   material_ui: ^1.1.0
+  cross_file: ^0.3.5+5
   image_picker: ^1.2.4
   shared_preferences: ^2.5.6
   image: ^4.13.1
   path_provider: ^2.1.6
   pdf: ^3.13.1
+  qr_flutter: ^4.1.0
   share_plus: ^13.3.1
+  pdfrx: ^3.5.0
+  docs_gee: ^1.6.0
+  file_selector: ^1.1.0
+  archive: ^4.0.7
+  flutter_html: ^3.0.0
+  flutter_markdown_plus: ^1.0.12
+  html: 0.15.6 # flutter_html 3.0.0 depends on a query-selector API removed in 0.15.7.
+  ffi: ^2.2.0
+  pdfium_dart: ^0.4.4
 
 dev_dependencies:
   flutter_test:
