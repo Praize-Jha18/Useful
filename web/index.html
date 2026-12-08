@@ -85,22 +85,11 @@
     }
 
     .splash-mark {
-      display: grid;
       width: 64px;
       height: 64px;
-      grid-template-columns: repeat(2, 10px);
-      place-content: center;
-      gap: 8px;
       margin-bottom: 20px;
       border-radius: 20px;
-      background: #D8F27A;
-    }
-
-    .splash-mark span {
-      width: 10px;
-      height: 10px;
-      border-radius: 3px;
-      background: #20221D;
+      object-fit: cover;
     }
 
     .splash-content h1 {
@@ -155,9 +144,7 @@
 <body>
   <div id="app-loading" role="status" aria-live="polite">
     <div class="splash-content">
-      <div class="splash-mark" aria-hidden="true">
-        <span></span><span></span><span></span><span></span>
-      </div>
+      <img class="splash-mark" src="icons/Icon-192.png" alt="">
       <h1>Kwikkit</h1>
       <p>Everyday tools, all in one place.</p>
       <div class="splash-loader" aria-hidden="true"></div>
