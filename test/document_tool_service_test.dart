@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:pdf/pdf.dart' as pdf;
 import 'package:pdf/widgets.dart' as pw;
-import 'package:useful_tools/services/document_tool_service.dart';
+import 'package:kwikkit/services/document_tool_service.dart';
 
 Future<Uint8List> _makePdf(List<String> pageTexts) async {
   final document = pw.Document();

@@ -7,9 +7,9 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart'
     as markdown_view;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:useful_tools/models/tool.dart';
-import 'package:useful_tools/services/text_file_viewer_service.dart';
-import 'package:useful_tools/widgets/text_file_viewer_sheet.dart';
+import 'package:kwikkit/models/tool.dart';
+import 'package:kwikkit/services/text_file_viewer_service.dart';
+import 'package:kwikkit/widgets/text_file_viewer_sheet.dart';
 
 class _SingleFileViewerService extends TextFileViewerService {
   _SingleFileViewerService(this.file);

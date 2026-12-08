@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:useful_tools/services/text_tool_service.dart';
+import 'package:kwikkit/services/text_tool_service.dart';
 
 void main() {
   test('counts words, characters, and reading time', () {

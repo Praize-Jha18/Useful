@@ -1,6 +1,6 @@
-# Useful
+# Kwikkit
 
-Useful is a local-first toolbox for everyday digital tasks. Image processing,
+Kwikkit is a local-first toolbox for everyday digital tasks. Image processing,
 PDF utilities, word counting, and QR generation run on-device. Before processing,
 the app shows selected file details and settings; generated files are previewed
 before the user saves or downloads them.

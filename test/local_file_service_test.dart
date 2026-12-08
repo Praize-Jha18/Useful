@@ -2,7 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
-import 'package:useful_tools/services/local_file_service.dart';
+import 'package:kwikkit/services/local_file_service.dart';
 
 void main() {
   final service = LocalFileService();

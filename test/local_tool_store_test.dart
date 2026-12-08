@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:useful_tools/services/local_tool_store.dart';
+import 'package:kwikkit/services/local_tool_store.dart';
 
 void main() {
   late LocalToolStore store;

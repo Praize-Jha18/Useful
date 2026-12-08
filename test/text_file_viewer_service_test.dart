@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:cross_file/cross_file.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:useful_tools/services/text_file_viewer_service.dart';
+import 'package:kwikkit/services/text_file_viewer_service.dart';
 
 XFile _textFile(String name, String content) => XFile.fromData(
   Uint8List.fromList(utf8.encode(content)),
@@ -18,10 +18,10 @@ void main() {
     'formats valid JSON and reports invalid JSON without hiding source',
     () async {
       final valid = await service.readFile(
-        _textFile('data.json', '{"name":"Useful","enabled":true}'),
+        _textFile('data.json', '{"name":"Kwikkit","enabled":true}'),
         TextFileFormat.json,
       );
-      expect(valid.displayText, '{\n  "name": "Useful",\n  "enabled": true\n}');
+      expect(valid.displayText, '{\n  "name": "Kwikkit",\n  "enabled": true\n}');
       expect(valid.parseError, isNull);
 
       final invalid = await service.readFile(

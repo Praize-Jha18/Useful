@@ -4,11 +4,11 @@ import 'package:cross_file/cross_file.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
-import 'package:useful_tools/models/tool.dart';
-import 'package:useful_tools/services/document_tool_service.dart';
-import 'package:useful_tools/services/generated_output.dart';
-import 'package:useful_tools/services/local_file_service.dart';
-import 'package:useful_tools/widgets/document_workflow_sheet.dart';
+import 'package:kwikkit/models/tool.dart';
+import 'package:kwikkit/services/document_tool_service.dart';
+import 'package:kwikkit/services/generated_output.dart';
+import 'package:kwikkit/services/local_file_service.dart';
+import 'package:kwikkit/widgets/document_workflow_sheet.dart';
 
 class _SigningDocumentService extends DocumentToolService {
   _SigningDocumentService({

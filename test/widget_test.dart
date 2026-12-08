@@ -6,10 +6,10 @@ import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:useful_tools/main.dart';
-import 'package:useful_tools/models/tool.dart';
-import 'package:useful_tools/services/generated_output.dart';
-import 'package:useful_tools/services/local_file_service.dart';
+import 'package:kwikkit/main.dart';
+import 'package:kwikkit/models/tool.dart';
+import 'package:kwikkit/services/generated_output.dart';
+import 'package:kwikkit/services/local_file_service.dart';
 
 class _TestFileService extends LocalFileService {
   _TestFileService({this.selectedImage, this.outputs = const []});
@@ -85,7 +85,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('useful'), findsOneWidget);
+    expect(find.text('Kwikkit'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('Compress image'),
       320,

@@ -22,16 +22,16 @@ const _muted = Color(0xFF777A72);
 const _lime = Color(0xFFD8F27A);
 
 void main() {
-  runApp(const UsefulToolsApp());
+  runApp(const KwikkitApp());
 }
 
-class UsefulToolsApp extends StatelessWidget {
-  const UsefulToolsApp({super.key});
+class KwikkitApp extends StatelessWidget {
+  const KwikkitApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Useful',
+      title: 'Kwikkit',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
@@ -343,7 +343,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
         ),
         const SizedBox(width: 10),
         const Text(
-          'useful',
+          'Kwikkit',
           style: TextStyle(
             color: _ink,
             fontSize: 20,
